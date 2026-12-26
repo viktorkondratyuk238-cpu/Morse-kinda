@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morseish — two-device demo</title>
+<style>
+  :root {
+    --bg: #080b10;
+    --panel: #0f151d;
+    --panel-2: #121a24;
+    --line: #1d2a38;
+    --line-2: #2a3b4e;
+    --ink: #dbe7f1;
+    --muted: #7d8fa3;
+    --accent: #9fe6ff;
+    --accent-2: #4cc9f0;
+    --oled-on: #d2f0ff;
+    --oled-off: #05080c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(1200px 600px at 50% -10%, #101c28 0%, var(--bg) 60%);
+    color: var(--ink);
+    font-family: var(--sans);
+    padding: 22px clamp(12px, 3vw, 32px) 36px;
+  }
+  .top {
+    max-width: 1040px; margin: 0 auto 18px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand h1 { margin: 0; font: 700 22px/1 var(--mono); letter-spacing: .28em; color: var(--accent); }
+  .brand p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  .actions { display: flex; gap: 8px; }
+  .btn {
+    font: 600 13px var(--mono); color: var(--ink); background: var(--panel-2);
+    border: 1px solid var(--line-2); padding: 9px 14px; border-radius: 10px; cursor: pointer;
+    transition: background .15s, border-color .15s, transform .05s;
+  }
+  .btn:hover { border-color: var(--accent-2); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: #12384a; border-color: #2a7f9e; color: #e8fbff; }
+  .btn:disabled { opacity: .75; cursor: default; }
+
+  .stage {
+    max-width: 1040px; margin: 0 auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+    gap: 14px; align-items: stretch;
+  }
+  .device {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 16px 16px 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
+    transition: border-color .2s, box-shadow .2s;
+  }
+  .device.sending {
+    border-color: var(--accent-2);
+    box-shadow: 0 0 0 1px rgba(76, 201, 240, .25), 0 0 28px rgba(76, 201, 240, .16);
+  }
+  .dev-head { width: 100%; max-width: 384px; display: flex; align-items: center; justify-content: space-between; }
+  .dev-name { font: 700 12px var(--mono); letter-spacing: .2em; color: var(--accent); }
+  .dev-led {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #1e2b3a; box-shadow: inset 0 0 0 1px #2a3b4e;
+    transition: background .15s, box-shadow .15s;
+  }
+  .device.sending .dev-led { background: var(--accent); box-shadow: 0 0 10px var(--accent-2); }
+
+  .bezel {
+    width: 100%; max-width: 384px;
+    background: #000; border: 1px solid #263545; border-radius: 12px; padding: 10px;
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, .8), 0 0 0 3px rgba(10, 16, 24, .6);
+  }
+  canvas.oled {
+    display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
+    border-radius: 4px; image-rendering: pixelated; background: var(--oled-off);
+  }
+  .press {
+    width: 100%; max-width: 384px; min-height: 62px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    background: linear-gradient(180deg, #1c2836, #121a24);
+    border: 1px solid var(--line-2); border-bottom-color: #0c1219; border-radius: 14px;
+    color: var(--ink); cursor: pointer; user-select: none; -webkit-user-select: none;
+    touch-action: none; -webkit-touch-callout: none; font-family: var(--mono);
+    box-shadow: 0 4px 0 #0a0f15, 0 10px 18px rgba(0, 0, 0, .35);
+    transition: transform .05s, box-shadow .05s, border-color .15s, background .15s;
+  }
+  .press:hover { border-color: var(--accent-2); }
+  .press.pressed, .press:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #0a0f15, inset 0 3px 10px rgba(0, 0, 0, .5);
+    border-color: var(--accent);
+    background: linear-gradient(180deg, #132534, #0e1a26);
+  }
+  .press-main { font-weight: 700; font-size: 13px; letter-spacing: .18em; }
+  .press-key { font-size: 11px; color: var(--muted); }
+  kbd {
+    font: 600 10px var(--mono); border: 1px solid var(--line-2); border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 5px; background: #0c131c; color: var(--ink);
+  }
+
+  .meter { width: 100%; max-width: 384px; display: flex; flex-direction: column; gap: 5px; }
+  .meter .track {
+    position: relative; height: 8px; border-radius: 99px;
+    background: #070c12; border: 1px solid var(--line); overflow: hidden;
+  }
+  .meter .fill {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+    background: linear-gradient(90deg, #3aa9cc, var(--accent)); border-radius: 99px;
+  }
+  .meter .segs {
+    display: flex; font: 600 10px var(--mono);
+    letter-spacing: .08em; text-transform: uppercase; color: #46586b;
+  }
+  .meter .seg { flex: 1 1 0; text-align: center; padding-top: 3px; border-left: 1px solid var(--line); }
+  .meter .seg:first-child { border-left: none; }
+  .meter .seg.active { color: var(--accent); }
+  .status {
+    width: 100%; max-width: 384px; min-height: 34px; text-align: center;
+    font: 500 12px/1.35 var(--mono); color: var(--muted);
+  }
+
+  .air {
+    position: relative; overflow: hidden; border-radius: 16px;
+    border: 1px dashed #1f2d3c;
+    background: linear-gradient(180deg, rgba(16, 25, 35, .55), rgba(10, 15, 22, .55));
+    display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+    padding: 14px 4px;
+    font: 600 9px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #5b7086;
+    min-height: 420px;
+  }
+  .air::before {
+    content: ""; position: absolute; left: 50%; top: 70px; bottom: 70px;
+    border-left: 1px dashed #223244;
+  }
+  .air-top { color: var(--accent); letter-spacing: .2em; }
+  .air-mid { color: #6b8197; }
+  .air-bottom { color: #4e6277; letter-spacing: .06em; line-height: 1.6; text-align: center; }
+  .chip {
+    position: absolute; left: 0; z-index: 2; min-width: 24px; height: 24px; padding: 0 6px;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 12px var(--mono); border-radius: 8px;
+    will-change: transform, opacity; pointer-events: none;
+  }
+  .chip.to-right { top: 33%; }
+  .chip.to-left { top: 58%; }
+  .chip.data {
+    background: #1b4a5e; border: 1px solid #3b9fc4; color: #e6fbff;
+    box-shadow: 0 0 12px rgba(76, 201, 240, .35);
+  }
+  .chip.data.letter { font-size: 14px; }
+  .chip.data.space { color: #9fc6d8; }
+  .chip.data.end { font-size: 9px; letter-spacing: .06em; }
+  .chip.ack {
+    min-width: 18px; width: 18px; height: 18px; padding: 0; border-radius: 50%;
+    background: #0e2a1f; border: 1px solid #2f7a5b; color: #7de0b3; font-size: 10px;
+  }
+
+  .help {
+    max-width: 1040px; margin: 20px auto 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  }
+  .help-card {
+    background: rgba(15, 21, 29, .75); border: 1px solid var(--line);
+    border-radius: 14px; padding: 12px 14px;
+  }
+  .help-card h3 {
+    margin: 0 0 8px; font: 700 11px var(--mono); letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  .help-card ul { margin: 0; padding-left: 16px; color: #a9bccd; font-size: 12.5px; line-height: 1.55; }
+  .help-card b { color: var(--ink); }
+  .help-card code {
+    font-family: var(--mono); background: #0b1118; border: 1px solid var(--line);
+    border-radius: 4px; padding: 0 4px; font-size: 12px;
+  }
+
+  @media (max-width: 760px) {
+    .stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .air { grid-column: 1 / -1; order: 3; min-height: 76px; flex-direction: row; padding: 8px 14px; }
+    .air::before { display: none; }
+    .air-mid { writing-mode: horizontal-tb; }
+    .help { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>MORSEISH</h1>
+    <p>two LoRa-E5 boards · one button each · the Morseish firmware, running in your browser</p>
+  </div>
+  <div class="actions">
+    <button id="demoBtn" class="btn primary" type="button">▶ Play demo</button>
+    <button id="resetBtn" class="btn" type="button">↺ Reset</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="device" data-dev="0">
+    <div class="dev-head">
+      <span class="dev-name">DEVICE A</span>
+      <span class="dev-led" aria-hidden="true"></span>
+    </div>
+    <div class="bezel">
+      <canvas class="oled" width="384" height="288" aria-label="Device A OLED display"></canvas>
+    </div>
+    <button class="press" type="button" aria-label="Device A button: press and hold">
+      <span class="press-main">PRESS &amp; HOLD</span>
+      <span class="press-key">or hold key <kbd>A</kbd></span>
+    </button>
+    <div class="meter">
+      <div class="track"><div class="fill"></div></div>
+      <div class="segs"></div>
+    </div>
+    <div class="status">idle — press &amp; hold to type</div>
+  </section>
+
+  <div class="air" id="air" aria-hidden="true">
+    <div class="air-top">LoRa</div>
+    <div class="air-mid">868 MHz</div>
+    <div class="air-bottom">SF9<br>14 dBm</div>
+  </div>
+
+  <section class="device" data-dev="1">
+    <div class="dev-head">
+      <span class="dev-name">DEVICE B</span>
+      <span class="dev-led" aria-hidden="true"></span>
+    </div>
+    <div class="bezel">
+      <canvas class="oled" width="384" height="288" aria-label="Device B OLED display"></canvas>
+    </div>
+    <button class="press" type="button" aria-label="Device B button: press and hold">
+      <span class="press-main">PRESS &amp; HOLD</span>
+      <span class="press-key">or hold key <kbd>L</kbd></span>
+    </button>
+    <div class="meter">
+      <div class="track"><div class="fill"></div></div>
+      <div class="segs"></div>
+    </div>
+    <div class="status">idle — press &amp; hold to type</div>
+  </section>
+</main>
+
+<footer class="help">
+  <div class="help-card">
+    <h3>Type with one button</h3>
+    <ul>
+      <li><b>Tap</b> (&lt; 0.3 s) → dot <code>·</code></li>
+      <li><b>Hold</b> (0.3–1.2 s) → dash <code>−</code></li>
+      <li><b>Hold longer</b> (≥ 1.2 s) → open the received message</li>
+    </ul>
+  </div>
+  <div class="help-card">
+    <h3>Pauses send</h3>
+    <ul>
+      <li>Pause <b>0.7 s</b> after a letter → it is sent</li>
+      <li>Pause <b>2 s</b> → word space</li>
+      <li>Pause <b>10 s</b> → end of message (the next letter starts a new one)</li>
+    </ul>
+  </div>
+  <div class="help-card">
+    <h3>Reading</h3>
+    <ul>
+      <li><b>Tap</b> → scroll one line down</li>
+      <li><b>Hold</b> → back to the tree</li>
+      <li>The envelope icon means an unread message. Only the latest message is kept.</li>
+    </ul>
+  </div>
+</footer>
+
+<!--
+  The engine below is a direct JavaScript port of firmware/src/backend
+  (morse_tree, wrap, protocol frame types, app state machine) plus a tiny
+  simulated LoRa link. It touches no DOM so it can be unit-tested in Node.
+-->
+<script id="engine">
+(function () {
+  'use strict';
+
+  const MorseTree = (function () {
+    const LETTERS = [0, 0, 'E', 'T', 'I', 'A', 'N', 'M', 'S', 'U', 'R', 'W', 'D', 'K', 'G', 'O',
+      'H', 'V', 'F', 0, 'L', 0, 'P', 'J', 'B', 'X', 'C', 'Y', 'Z', 'Q', 0, 0];
+    const ROOT = 1, MAX_INDEX = 31, LEAF_FIRST = 16, MAX_DEPTH = 4;
+    const valid = (n) => n >= ROOT && n <= MAX_INDEX;
+    return {
+      ROOT, MAX_INDEX, LEAF_FIRST, MAX_DEPTH,
+      letterAt(n) { return valid(n) ? LETTERS[n] : 0; },
+      isLeaf(n) { return n >= LEAF_FIRST && n <= MAX_INDEX; },
+      child(n, dash) { if (!valid(n) || this.isLeaf(n)) return 0; return n * 2 + (dash ? 1 : 0); },
+      parent(n) { return (!valid(n) || n <= ROOT) ? 0 : (n >> 1); },
+      depth(n) { let d = 0; while (n > 1) { n >>= 1; d++; } return d; },
+      levelFirst(d) { return 1 << d; },
+      column(n) { return n - (1 << this.depth(n)); },
+      levelWidth(d) { return d > MAX_DEPTH ? 0 : (1 << d); },
+    };
+  })();
+
+  // Greedy word wrap, identical to firmware/src/backend/wrap.cpp.
+  function wrapText(text, cols) {
+    const lines = [];
+    if (cols <= 0) return lines;
+    let line = '';
+    let i = 0;
+    while (i < text.length) {
+      while (i < text.length && text[i] === ' ') i++;
+      if (i >= text.length) break;
+      const start = i;
+      while (i < text.length && text[i] !== ' ') i++;
+      let word = text.slice(start, i);
+      while (word.length > cols) {
+        if (line) { lines.push(line); line = ''; }
+        lines.push(word.slice(0, cols));
+        word = word.slice(cols);
+      }
+      if (!word) continue;
+      if (!line) line = word;
+      else if (line.length + 1 + word.length <= cols) line += ' ' + word;
+      else { lines.push(line); line = word; }
+    }
+    if (line || lines.length === 0) lines.push(line);
+    return lines;
+  }
+
+  const FrameType = { Letter: 0, Space: 1, End: 2, Ack: 3 };
+  const TIMING = { dotMaxMs: 300, viewMinMs: 1200, letterGapMs: 700, wordGapMs: 2000, endGapMs: 10000 };
+  const LAYOUT = { cols: 10, rows: 6 };
+  const MAX_INCOMING = 240;
+
+  // Port of firmware/src/backend/app.cpp.
+  class DeviceApp {
+    constructor(send) {
+      this.send = send || null;
+      this.onEvent = null;
+
+      this.mode = 'typing';
+      this.down = false;
+      this.downAt = 0;
+      this.lastSymbolAt = 0;
+      this.cursor = MorseTree.ROOT;
+
+      this.outMsgId = 0;
+      this.outSeq = 0;
+      this.outActive = false;
+      this.outLastWasSpace = true;
+
+      this.inText = '';
+      this.inMsgId = 0;
+      this.inHasMsg = false;
+      this.inComplete = false;
+      this.unread = false;
+      this.scrollLine = 0;
+    }
+
+    _event(kind, detail) { if (this.onEvent) this.onEvent(kind, detail || {}); }
+
+    onButtonDown(now) {
+      if (this.down) return;
+      this.down = true;
+      this.downAt = now;
+    }
+
+    onButtonUp(now) {
+      if (!this.down) return;
+      this.down = false;
+      const dur = now - this.downAt;
+
+      if (this.mode === 'viewing') {
+        if (dur < TIMING.dotMaxMs) {
+          this.scrollLine += 1;
+          this.clampScroll();
+          this._event('scroll', { scrollLine: this.view().scrollLine });
+        } else {
+          this.mode = 'typing';
+          this.scrollLine = 0;
+          this._event('exitView');
+        }
+        return;
+      }
+
+      if (dur >= TIMING.viewMinMs) {
+        this.enterView(now);
+        return;
+      }
+      const dash = dur >= TIMING.dotMaxMs;
+      const next = MorseTree.child(this.cursor, dash);
+      if (next !== 0) {
+        this.cursor = next;
+        this.lastSymbolAt = now;
+        this._event('symbol', { dash, letter: MorseTree.letterAt(next) });
+      } else {
+        this._event('ignored', { dash });
+      }
+    }
+
+    enterView(now) {
+      if (this.cursor !== MorseTree.ROOT) {
+        this.commitPendingLetter();
+        this.lastSymbolAt = now;
+      }
+      this.mode = 'viewing';
+      this.unread = false;
+      this.scrollLine = 0;
+      this._event('enterView');
+    }
+
+    tick(now) {
+      if (this.down) return;
+      const idle = now - this.lastSymbolAt;
+
+      if (this.cursor !== MorseTree.ROOT && idle >= TIMING.letterGapMs) {
+        this.commitPendingLetter();
+      }
+      if (this.outActive && this.cursor === MorseTree.ROOT) {
+        if (!this.outLastWasSpace && idle >= TIMING.wordGapMs) this.emit(FrameType.Space, 0);
+        if (idle >= TIMING.endGapMs) this.emit(FrameType.End, 0);
+      }
+    }
+
+    onFrame(f) {
+      switch (f.type) {
+        case FrameType.Letter:
+        case FrameType.Space: {
+          const newMsg = !this.inHasMsg || f.msgId !== this.inMsgId;
+          if (newMsg) {
+            this.inText = '';
+            this.inMsgId = f.msgId;
+            this.inHasMsg = true;
+            this.inComplete = false;
+            this.scrollLine = 0;
+          }
+          if (f.type === FrameType.Letter) {
+            if (this.inText.length < MAX_INCOMING) this.inText += f.payload;
+            this._event('rxLetter', { letter: f.payload, newMsg });
+          } else {
+            if (this.inText.length > 0 && this.inText[this.inText.length - 1] !== ' ' &&
+                this.inText.length < MAX_INCOMING) {
+              this.inText += ' ';
+            }
+            this._event('rxSpace', { newMsg });
+          }
+          if (this.mode !== 'viewing') this.unread = true;
+          this.clampScroll();
+          break;
+        }
+        case FrameType.End:
+          if (this.inHasMsg && f.msgId === this.inMsgId) {
+            this.inComplete = true;
+            if (this.inText.endsWith(' ')) this.inText = this.inText.slice(0, -1);
+            this.clampScroll();
+            this._event('rxEnd', {});
+          }
+          break;
+        default:
+          break;
+      }
+    }
+
+    commitPendingLetter() {
+      const c = MorseTree.letterAt(this.cursor);
+      this.cursor = MorseTree.ROOT;
+      if (c !== 0) this.emit(FrameType.Letter, c);
+    }
+
+    emit(type, payload) {
+      const f = { type, msgId: this.outMsgId, seq: this.outSeq++, payload };
+      if (type === FrameType.Letter) {
+        this.outActive = true;
+        this.outLastWasSpace = false;
+      } else if (type === FrameType.Space) {
+        this.outLastWasSpace = true;
+      } else if (type === FrameType.End) {
+        this.outMsgId = (this.outMsgId + 1) & 0xFF;
+        this.outSeq = 0;
+        this.outActive = false;
+        this.outLastWasSpace = true;
+      }
+      this._event('tx', { frame: f });
+      if (this.send) this.send(f);
+    }
+
+    maxScroll() {
+      const total = wrapText(this.inText, LAYOUT.cols).length;
+      return total > LAYOUT.rows ? total - LAYOUT.rows : 0;
+    }
+
+    clampScroll() { this.scrollLine = Math.min(this.scrollLine, this.maxScroll()); }
+
+    view() {
+      const total = wrapText(this.inText, LAYOUT.cols).length;
+      const maxScroll = total > LAYOUT.rows ? total - LAYOUT.rows : 0;
+      return {
+        mode: this.mode,
+        cursor: this.cursor,
+        pendingLetter: MorseTree.letterAt(this.cursor),
+        unread: this.unread,
+        inText: this.inText,
+        inComplete: this.inComplete,
+        totalLines: total,
+        maxScroll,
+        scrollLine: Math.min(this.scrollLine, maxScroll),
+      };
+    }
+  }
+
+  // Two devices sharing a simulated LoRa channel. A data frame takes
+  // `dataAirtimeMs` to cross; the receiver answers with an ACK chip.
+  class DemoWorld {
+    constructor(opts) {
+      opts = opts || {};
+      this.dataAirtimeMs = opts.dataAirtimeMs != null ? opts.dataAirtimeMs : 450;
+      this.ackAirtimeMs = opts.ackAirtimeMs != null ? opts.ackAirtimeMs : 300;
+      this.now = 0;
+      this.pending = [];
+      this.listeners = {};
+      this.apps = [0, 1].map((i) => new DeviceApp((f) => this.transmit(i, f)));
+    }
+
+    on(kind, fn) { (this.listeners[kind] = this.listeners[kind] || []).push(fn); }
+    emit(kind, data) { for (const fn of this.listeners[kind] || []) fn(data); }
+
+    transmit(from, frame) {
+      this.pending.push({ at: this.now + this.dataAirtimeMs, to: 1 - from, from, frame });
+      this.emit('tx', { from, to: 1 - from, frame, airtime: this.dataAirtimeMs });
+    }
+
+    update(now) {
+      this.now = now;
+      for (const app of this.apps) app.tick(now);
+      if (!this.pending.length) return;
+      const due = [];
+      const rest = [];
+      for (const p of this.pending) (p.at <= now ? due : rest).push(p);
+      this.pending = rest;
+      due.sort((a, b) => a.at - b.at);
+      for (const p of due) {
+        const ack = { type: FrameType.Ack, msgId: p.frame.msgId, seq: p.frame.seq, payload: 0 };
+        this.emit('ack', { from: p.to, to: p.from, frame: ack, airtime: this.ackAirtimeMs });
+        this.apps[p.to].onFrame(p.frame, p.at);
+      }
+    }
+  }
+
+  globalThis.MorseishEngine = { MorseTree, wrapText, FrameType, TIMING, LAYOUT, DeviceApp, DemoWorld };
+})();
+</script>
+
+<script id="ui">
+(function () {
+  'use strict';
+  const { MorseTree, wrapText, FrameType, TIMING, LAYOUT, DemoWorld } = globalThis.MorseishEngine;
+
+  // ------------------------------------------------------------------
+  // Fonts — copied 1:1 from firmware/src/frontend/fonts.cpp
+  // ------------------------------------------------------------------
+  const FONT5 = {
+    A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+    C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+    D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+    E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+    F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+    G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.####'],
+    H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+    J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+    K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+    L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+    M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+    N: ['#...#', '##..#', '#.#.#', '#.#.#', '#..##', '#...#', '#...#'],
+    O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+    Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+    R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+    S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+    T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+    U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+    W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+    X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+    Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+    Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+  };
+
+  const FONT3 = {
+    A: ['.#.', '#.#', '###', '#.#', '#.#'],
+    B: ['##.', '#.#', '##.', '#.#', '##.'],
+    C: ['.##', '#..', '#..', '#..', '.##'],
+    D: ['##.', '#.#', '#.#', '#.#', '##.'],
+    E: ['###', '#..', '##.', '#..', '###'],
+    F: ['###', '#..', '##.', '#..', '#..'],
+    G: ['.##', '#..', '#.#', '#.#', '.##'],
+    H: ['#.#', '#.#', '###', '#.#', '#.#'],
+    I: ['###', '.#.', '.#.', '.#.', '###'],
+    J: ['..#', '..#', '..#', '#.#', '.#.'],
+    K: ['#.#', '#.#', '##.', '#.#', '#.#'],
+    L: ['#..', '#..', '#..', '#..', '###'],
+    M: ['#.#', '###', '###', '#.#', '#.#'],
+    N: ['#.#', '###', '#.#', '#.#', '#.#'],
+    O: ['.#.', '#.#', '#.#', '#.#', '.#.'],
+    P: ['##.', '#.#', '##.', '#..', '#..'],
+    Q: ['.#.', '#.#', '#.#', '##.', '.##'],
+    R: ['##.', '#.#', '##.', '#.#', '#.#'],
+    S: ['.##', '#..', '.#.', '..#', '##.'],
+    T: ['###', '.#.', '.#.', '.#.', '.#.'],
+    U: ['#.#', '#.#', '#.#', '#.#', '###'],
+    V: ['#.#', '#.#', '#.#', '#.#', '.#.'],
+    W: ['#.#', '#.#', '###', '###', '#.#'],
+    X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
+    Y: ['#.#', '#.#', '.#.', '.#.', '.#.'],
+    Z: ['###', '..#', '.#.', '#..', '###'],
+  };
+
+  // ------------------------------------------------------------------
+  // Framebuffer — port of firmware/src/frontend/canvas.cpp + ui.cpp
+  // ------------------------------------------------------------------
+  const W = 64, H = 48;
+  const ENVELOPE = [0b1111111, 0b1100011, 0b1010101, 0b1001001, 0b1111111];
+
+  class Fb {
+    constructor() { this.px = new Uint8Array(W * H); }
+    clear() { this.px.fill(0); }
+    set(x, y, on) {
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      this.px[y * W + x] = on === false ? 0 : 1;
+    }
+    get(x, y) {
+      if (x < 0 || x >= W || y < 0 || y >= H) return 0;
+      return this.px[y * W + x];
+    }
+    fillRect(x0, y0, x1, y1, on) {
+      if (x0 > x1) [x0, x1] = [x1, x0];
+      if (y0 > y1) [y0, y1] = [y1, y0];
+      x0 = Math.max(x0, 0); y0 = Math.max(y0, 0);
+      x1 = Math.min(x1, W - 1); y1 = Math.min(y1, H - 1);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.set(x, y, on);
+    }
+    invertRect(x0, y0, x1, y1) {
+      if (x0 > x1) [x0, x1] = [x1, x0];
+      if (y0 > y1) [y0, y1] = [y1, y0];
+      x0 = Math.max(x0, 0); y0 = Math.max(y0, 0);
+      x1 = Math.min(x1, W - 1); y1 = Math.min(y1, H - 1);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.set(x, y, !this.get(x, y));
+    }
+    hLine(x0, x1, y) {
+      if (x0 > x1) [x0, x1] = [x1, x0];
+      for (let x = x0; x <= x1; x++) this.set(x, y, true);
+    }
+    vLine(x, y0, y1) {
+      if (y0 > y1) [y0, y1] = [y1, y0];
+      for (let y = y0; y <= y1; y++) this.set(x, y, true);
+    }
+    bitmap(x, y, w, h, rows) {
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          if ((rows[r] >> (w - 1 - c)) & 1) this.set(x + c, y + r, true);
+        }
+      }
+    }
+    glyph(x, y, ch, font, gw, gh) {
+      const g = font[ch];
+      if (!g) return 0;
+      for (let r = 0; r < gh; r++) {
+        for (let c = 0; c < gw; c++) {
+          if (g[r][c] === '#') this.set(x + c, y + r, true);
+        }
+      }
+      return gw + 1;
+    }
+    text5(x, y, str) {
+      let cur = x;
+      for (const ch of str) {
+        const adv = this.glyph(cur, y, ch, FONT5, 5, 7);
+        cur += adv > 0 ? adv : 6;
+      }
+    }
+  }
+
+  function nodePos(node) {
+    const d = MorseTree.depth(node);
+    const spacing = W >> d;
+    const center = MorseTree.column(node) * spacing + (spacing >> 1);
+    return { center, left: center - 1, top: d * 9 };
+  }
+
+  function renderTree(fb, view) {
+    for (let node = 2; node <= MorseTree.MAX_INDEX; node++) {
+      const p = nodePos(MorseTree.parent(node));
+      const c = nodePos(node);
+      const row = p.top + 5;
+      fb.vLine(p.center, row, row);
+      fb.hLine(p.center, c.center, row + 1);
+      fb.vLine(c.center, row + 2, c.top - 1);
+    }
+    for (let node = MorseTree.ROOT; node <= MorseTree.MAX_INDEX; node++) {
+      const p = nodePos(node);
+      const letter = MorseTree.letterAt(node);
+      if (letter) fb.glyph(p.left, p.top, letter, FONT3, 3, 5);
+      else if (MorseTree.isLeaf(node)) fb.set(p.center, p.top + 2, true);
+    }
+    const cur = nodePos(view.cursor);
+    fb.invertRect(cur.left - 1, cur.top - 1, cur.left + 3, cur.top + 5);
+    if (view.unread) fb.bitmap(W - 1 - 6, H - 1 - 4, 7, 5, ENVELOPE);
+  }
+
+  function renderMessage(fb, view) {
+    const text = view.inText || '';
+    if (!text) {
+      const msgWidth = 6 * 6 - 1;
+      fb.text5(Math.floor((W - msgWidth) / 2), Math.floor((H - 7) / 2), 'NO MSG');
+      return;
+    }
+    const lines = wrapText(text, LAYOUT.cols);
+    for (let row = 0; row < LAYOUT.rows; row++) {
+      const idx = view.scrollLine + row;
+      if (idx < lines.length) fb.text5(0, row * 8, lines[idx]);
+    }
+    if (view.totalLines > LAYOUT.rows) {
+      const trackH = H;
+      let thumbH = Math.floor((trackH * LAYOUT.rows) / view.totalLines);
+      if (thumbH < 6) thumbH = 6;
+      const maxScroll = view.maxScroll > 0 ? view.maxScroll : 1;
+      let thumbTop = Math.floor(((trackH - thumbH) * view.scrollLine) / maxScroll);
+      if (thumbTop < 0) thumbTop = 0;
+      if (thumbTop > trackH - thumbH) thumbTop = trackH - thumbH;
+      for (let y = 1; y < trackH; y += 2) fb.set(62, y, true);
+      fb.fillRect(61, thumbTop, 63, thumbTop + thumbH - 1, true);
+    }
+  }
+
+  function renderView(fb, view) {
+    fb.clear();
+    if (view.mode === 'viewing') renderMessage(fb, view);
+    else renderTree(fb, view);
+  }
+
+  // ------------------------------------------------------------------
+  // Canvas painting
+  // ------------------------------------------------------------------
+  const OFF_COLOR = [5, 8, 12];
+  const ON_COLOR = [210, 240, 255];
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = W;
+  offCanvas.height = H;
+  const offCtx = offCanvas.getContext('2d');
+  const image = offCtx.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) {
+    image.data[i * 4 + 3] = 255;
+  }
+
+  function paint(fb, canvas) {
+    const d = image.data;
+    for (let i = 0; i < W * H; i++) {
+      const c = fb.px[i] ? ON_COLOR : OFF_COLOR;
+      d[i * 4] = c[0];
+      d[i * 4 + 1] = c[1];
+      d[i * 4 + 2] = c[2];
+    }
+    offCtx.putImageData(image, 0, 0);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(offCanvas, 0, 0, canvas.width, canvas.height);
+  }
+
+  // ------------------------------------------------------------------
+  // DOM wiring
+  // ------------------------------------------------------------------
+  const air = document.getElementById('air');
+  const demoBtn = document.getElementById('demoBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const demoLabel = '▶ Play demo';
+
+  const uis = [0, 1].map((i) => {
+    const root = document.querySelector('.device[data-dev="' + i + '"]');
+    return {
+      root,
+      canvas: root.querySelector('canvas.oled'),
+      btn: root.querySelector('.press'),
+      fill: root.querySelector('.meter .fill'),
+      segsEl: root.querySelector('.segs'),
+      statusEl: root.querySelector('.status'),
+      fb: new Fb(),
+      segs: [],
+      meterMode: null,
+      lastKey: null,
+      sendTimer: 0,
+    };
+  });
+
+  let world = null;
+  let script = null;
+
+  function setStatus(i, text) {
+    uis[i].statusEl.textContent = text;
+  }
+
+  function bindApp(i, app) {
+    app.onEvent = (kind, detail) => {
+      switch (kind) {
+        case 'symbol': {
+          const pb = app.view().pendingLetter;
+          setStatus(i, (detail.dash ? 'dash −' : 'dot ·') + (pb ? '  →  ' + pb : ''));
+          break;
+        }
+        case 'ignored':
+          setStatus(i, 'no letter there — ignored');
+          break;
+        case 'enterView':
+          setStatus(i, app.inText ? 'reading message' : 'reading — no message yet');
+          break;
+        case 'scroll': {
+          const v = app.view();
+          setStatus(i, 'scroll → line ' + (detail.scrollLine + 1) + '/' + v.totalLines);
+          break;
+        }
+        case 'exitView':
+          setStatus(i, 'back to typing');
+          break;
+        case 'tx': {
+          const f = detail.frame;
+          if (f.type === FrameType.Letter) setStatus(i, "sent '" + f.payload + "'");
+          else if (f.type === FrameType.Space) setStatus(i, 'sent word space');
+          else if (f.type === FrameType.End) setStatus(i, 'sent end of message');
+          break;
+        }
+        case 'rxLetter':
+          setStatus(i, "received '" + detail.letter + "'" + (detail.newMsg ? ' · new message' : ''));
+          break;
+        case 'rxSpace':
+          setStatus(i, 'received word space');
+          break;
+        case 'rxEnd':
+          setStatus(i, 'message complete');
+          break;
+        default:
+          break;
+      }
+    };
+  }
+
+  function addChip(from, frame, airtime, isAck) {
+    const chip = document.createElement('div');
+    chip.className = 'chip ' + (isAck ? 'ack' : 'data') + ' ' + (from === 0 ? 'to-right' : 'to-left');
+    let label;
+    if (isAck) label = '✓';
+    else if (frame.type === FrameType.Letter) { label = frame.payload; chip.classList.add('letter'); }
+    else if (frame.type === FrameType.Space) { label = '␣'; chip.classList.add('space'); }
+    else { label = 'END'; chip.classList.add('end'); }
+    chip.textContent = label;
+    air.appendChild(chip);
+
+    const w = air.clientWidth || 90;
+    const chipW = 26;
+    const start = from === 0 ? -chipW : w + 4;
+    const end = from === 0 ? w + 4 : -chipW;
+    const span = end - start;
+    const anim = chip.animate(
+      [
+        { transform: 'translateX(' + start + 'px)', opacity: 0 },
+        { transform: 'translateX(' + (start + span * 0.12) + 'px)', opacity: 1, offset: 0.12 },
+        { transform: 'translateX(' + (start + span * 0.88) + 'px)', opacity: 1, offset: 0.88 },
+        { transform: 'translateX(' + end + 'px)', opacity: 0 },
+      ],
+      { duration: Math.max(airtime, 150), easing: 'linear' }
+    );
+    const remove = () => chip.remove();
+    anim.onfinish = remove;
+    anim.oncancel = remove;
+  }
+
+  function clearChips() {
+    air.querySelectorAll('.chip').forEach((c) => {
+      c.getAnimations().forEach((a) => a.cancel());
+      c.remove();
+    });
+  }
+
+  function bindWorld(w) {
+    w.on('tx', ({ from, frame, airtime }) => {
+      addChip(from, frame, airtime, false);
+      const ui = uis[from];
+      ui.root.classList.add('sending');
+      clearTimeout(ui.sendTimer);
+      ui.sendTimer = setTimeout(() => ui.root.classList.remove('sending'), airtime);
+    });
+    w.on('ack', ({ from, airtime }) => addChip(from, null, airtime, true));
+  }
+
+  function createWorld() {
+    clearChips();
+    world = new DemoWorld({ dataAirtimeMs: 450, ackAirtimeMs: 300 });
+    bindWorld(world);
+    for (let i = 0; i < 2; i++) {
+      const ui = uis[i];
+      ui.lastKey = null;
+      ui.meterMode = null;
+      ui.root.classList.remove('sending');
+      ui.btn.classList.remove('pressed');
+      setStatus(i, 'idle — press & hold to type');
+      bindApp(i, world.apps[i]);
+    }
+  }
+
+  function rebuildMeter(ui, mode) {
+    ui.segsEl.innerHTML = '';
+    ui.segs = [];
+    const defs = mode === 'viewing'
+      ? [[300, 'scroll'], [300, 'back']]
+      : [[300, 'dot'], [900, 'dash'], [200, 'view']];
+    for (const [flex, label] of defs) {
+      const s = document.createElement('span');
+      s.className = 'seg';
+      s.style.flex = flex + ' 1 0';
+      s.textContent = label;
+      ui.segsEl.appendChild(s);
+      ui.segs.push(s);
+    }
+    ui.meterMode = mode;
+  }
+
+  function applyPress(dev, down, t) {
+    const app = world.apps[dev];
+    if (down) app.onButtonDown(t);
+    else app.onButtonUp(t);
+  }
+
+  function cancelScript() {
+    script = null;
+    demoBtn.textContent = demoLabel;
+    demoBtn.disabled = false;
+    const t = performance.now();
+    for (let i = 0; i < 2; i++) {
+      if (world.apps[i].down) applyPress(i, false, t);
+    }
+  }
+
+  function userPress(dev, down) {
+    if (script) cancelScript();
+    applyPress(dev, down, performance.now());
+  }
+
+  function updateDevice(i, ts) {
+    const ui = uis[i];
+    const app = world.apps[i];
+    const view = app.view();
+
+    const key = view.mode + '|' + view.cursor + '|' + (view.unread ? 1 : 0) + '|' +
+      (view.inComplete ? 1 : 0) + '|' + view.scrollLine + '|' + view.totalLines + '|' + view.inText;
+    if (key !== ui.lastKey) {
+      ui.lastKey = key;
+      renderView(ui.fb, view);
+      paint(ui.fb, ui.canvas);
+    }
+
+    if (ui.meterMode !== view.mode) rebuildMeter(ui, view.mode);
+    const held = app.down ? Math.max(0, ts - app.downAt) : 0;
+    const scale = view.mode === 'viewing' ? 600 : 1400;
+    ui.fill.style.width = app.down ? (Math.min(1, held / scale) * 100).toFixed(1) + '%' : '0%';
+    let activeIdx = -1;
+    if (app.down) {
+      if (view.mode === 'viewing') activeIdx = held < TIMING.dotMaxMs ? 0 : 1;
+      else activeIdx = held < TIMING.dotMaxMs ? 0 : (held < TIMING.viewMinMs ? 1 : 2);
+    }
+    ui.segs.forEach((s, idx) => s.classList.toggle('active', idx === activeIdx));
+    ui.btn.classList.toggle('pressed', app.down);
+  }
+
+  // ------------------------------------------------------------------
+  // Auto demo: A types SOS, B reads it, B replies OK, A reads it.
+  // [time ms, device, isDown]
+  // ------------------------------------------------------------------
+  const DEMO_EVENTS = [
+    // A types S: ...
+    [0, 0, true], [80, 0, false],
+    [160, 0, true], [240, 0, false],
+    [320, 0, true], [400, 0, false],
+    // A types O: ---
+    [1400, 0, true], [1800, 0, false],
+    [1900, 0, true], [2300, 0, false],
+    [2400, 0, true], [2800, 0, false],
+    // A types S: ...
+    [3900, 0, true], [3980, 0, false],
+    [4060, 0, true], [4140, 0, false],
+    [4220, 0, true], [4300, 0, false],
+    // B opens the received message
+    [5700, 1, true], [7100, 1, false],
+    // B closes it
+    [7600, 1, true], [8100, 1, false],
+    // B types O: ---
+    [8500, 1, true], [8900, 1, false],
+    [9000, 1, true], [9400, 1, false],
+    [9500, 1, true], [9900, 1, false],
+    // B types K: -.-
+    [10800, 1, true], [11200, 1, false],
+    [11300, 1, true], [11380, 1, false],
+    [11480, 1, true], [11880, 1, false],
+    // A opens the reply "OK"
+    [13300, 0, true], [14700, 0, false],
+    // A closes it
+    [15200, 0, true], [15700, 0, false],
+  ];
+
+  demoBtn.addEventListener('click', () => {
+    createWorld();
+    script = { start: performance.now() + 300, idx: 0, events: DEMO_EVENTS };
+    demoBtn.textContent = '● Playing demo…';
+    demoBtn.disabled = true;
+  });
+
+  resetBtn.addEventListener('click', () => {
+    if (script) cancelScript();
+    createWorld();
+  });
+
+  // Pointer input for both buttons.
+  uis.forEach((ui, i) => {
+    const b = ui.btn;
+    b.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      userPress(i, true);
+    });
+    const release = (e) => {
+      if (e) e.preventDefault();
+      if (world.apps[i].down) userPress(i, false);
+    };
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('lostpointercapture', () => {
+      if (world.apps[i].down && !script) release(null);
+    });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  // Keyboard: hold A for device A, L for device B.
+  const keyMap = { KeyA: 0, KeyL: 1 };
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const dev = keyMap[e.code];
+    if (dev === undefined) return;
+    e.preventDefault();
+    userPress(dev, true);
+  });
+  window.addEventListener('keyup', (e) => {
+    const dev = keyMap[e.code];
+    if (dev === undefined) return;
+    e.preventDefault();
+    userPress(dev, false);
+  });
+  window.addEventListener('blur', () => {
+    if (script) cancelScript();
+    else {
+      const t = performance.now();
+      for (let i = 0; i < 2; i++) if (world.apps[i].down) applyPress(i, false, t);
+    }
+  });
+
+  function loop(ts) {
+    if (script) {
+      const elapsed = ts - script.start;
+      while (script.idx < script.events.length && script.events[script.idx][0] <= elapsed) {
+        const ev = script.events[script.idx++];
+        applyPress(ev[1], ev[2], ts);
+      }
+      if (script.idx >= script.events.length) {
+        script = null;
+        demoBtn.textContent = demoLabel;
+        demoBtn.disabled = false;
+      }
+    }
+    world.update(ts);
+    updateDevice(0, ts);
+    updateDevice(1, ts);
+    requestAnimationFrame(loop);
+  }
+
+  createWorld();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
